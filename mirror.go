@@ -12,6 +12,7 @@ import (
 
 	"github.com/OpenCIDN/cidn/pkg/clientset/versioned"
 	informers "github.com/OpenCIDN/cidn/pkg/informers/externalversions/task/v1alpha1"
+	"github.com/wzshiming/hostmatcher"
 	"github.com/wzshiming/sss"
 	"golang.org/x/sync/singleflight"
 )
@@ -28,6 +29,7 @@ import (
 //   - Content freshness checking with CheckSyncTimeout
 //   - Host extraction from URL path with HostFromFirstPath
 //   - File suffix blocking via BlockSuffix
+//   - Host and path allowlisting via Allowlist
 type MirrorHandler struct {
 	// RemoteCache is the cache of the remote file system.
 	// When set, files are cached in the storage backend and clients
@@ -80,6 +82,16 @@ type MirrorHandler struct {
 	// Example: []string{".exe", ".msi"}
 	BlockSuffix []string
 
+	// Allowlist matches the "host/path" of the source files that may be requested.
+	// Requests that do not match return 403 Forbidden.
+	// If nil, all sources are allowed.
+	// Redirects issued by an allowed source are followed without being checked.
+	Allowlist hostmatcher.Matcher
+
+	// AllowlistBlockMessage is the response message for requests rejected by Allowlist.
+	// If empty, a default message naming the rejected source is used.
+	AllowlistBlockMessage string
+
 	// NoRedirect disables HTTP redirects to signed URLs for cached content.
 	// When true, the handler serves cached content directly instead of
 	// redirecting clients to signed URLs from RemoteCache.
@@ -128,12 +140,12 @@ type Logger interface {
 // Request processing:
 //  1. Validates request method (only GET and HEAD allowed)
 //  2. Extracts target host and path
-//  3. Applies filters (BlockSuffix, BaseDomain, valid domain check)
+//  3. Applies filters (BlockSuffix, BaseDomain, valid domain check, Allowlist)
 //  4. Routes to cacheResponse if RemoteCache is set, otherwise directResponse
 //
 // Returns:
 //   - 405 Method Not Allowed for non-GET/HEAD requests
-//   - 403 Forbidden for blocked suffixes
+//   - 403 Forbidden for blocked suffixes or sources not in the allowlist
 //   - 404 Not Found for invalid paths or domains
 //   - 302 Found (redirect) for cached files
 //   - 500 Internal Server Error for failures
@@ -187,6 +199,18 @@ func (m *MirrorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		host = host[:len(r.Host)-len(m.BaseDomain)]
+	}
+
+	if m.Allowlist != nil && !m.Allowlist.Match(host+urlpath) {
+		if m.Logger != nil {
+			m.Logger.Println("Not in allowlist", host+urlpath)
+		}
+		message := m.AllowlistBlockMessage
+		if message == "" {
+			message = host + urlpath + " is not allowed"
+		}
+		http.Error(w, message, http.StatusForbidden)
+		return
 	}
 
 	r.RequestURI = ""

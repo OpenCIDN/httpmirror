@@ -13,6 +13,7 @@ import (
 	"github.com/OpenCIDN/cidn/pkg/informers/externalversions"
 	"github.com/OpenCIDN/httpmirror"
 	"github.com/spf13/pflag"
+	"github.com/wzshiming/hostmatcher"
 	"github.com/wzshiming/httpseek"
 	"github.com/wzshiming/sss"
 	"k8s.io/client-go/tools/clientcmd"
@@ -28,6 +29,8 @@ var (
 	ContinuationGetInterval time.Duration
 	ContinuationGetRetry    int
 	BlockSuffix             []string
+	Allowlist               []string
+	AllowlistBlockMessage   string
 	NoRedirect              bool
 
 	Kubeconfig            string
@@ -50,6 +53,8 @@ func init() {
 	pflag.DurationVar(&ContinuationGetInterval, "continuation-get-interval", 0, "continuation get interval")
 	pflag.IntVar(&ContinuationGetRetry, "continuation-get-retry", 0, "continuation get retry")
 	pflag.StringSliceVar(&BlockSuffix, "block-suffix", nil, "Block source suffix")
+	pflag.StringSliceVar(&Allowlist, "allowlist", nil, "Only allow sources matching these host/path patterns, e.g. example.com/** (empty allows all)")
+	pflag.StringVar(&AllowlistBlockMessage, "allowlist-block-message", "", "Response message for sources not in the allowlist")
 	pflag.BoolVar(&NoRedirect, "no-redirect", false, "Serve cached content directly instead of redirecting to signed URLs")
 
 	pflag.StringVar(&Kubeconfig, "kubeconfig", Kubeconfig, "Path to the kubeconfig file to use")
@@ -117,6 +122,11 @@ func main() {
 		BlockSuffix:       BlockSuffix,
 		NoRedirect:        NoRedirect,
 		TeeResponse:       TeeResponse,
+	}
+
+	if len(Allowlist) != 0 {
+		ph.Allowlist = hostmatcher.NewMatcher(Allowlist)
+		ph.AllowlistBlockMessage = AllowlistBlockMessage
 	}
 
 	if (Kubeconfig != "" || Master != "") && storageURL != "" {

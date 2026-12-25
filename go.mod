@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/OpenCIDN/cidn v0.0.108
 	github.com/spf13/pflag v1.0.10
+	github.com/wzshiming/hostmatcher v0.0.3
 	github.com/wzshiming/httpseek v0.5.0
 	github.com/wzshiming/ioswmr v0.0.0-20260302055634-59c8070e7d03
 	github.com/wzshiming/sss v0.7.0
